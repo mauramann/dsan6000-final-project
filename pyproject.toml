@@ -8,6 +8,7 @@ dependencies = [
     "boto3>=1.44.9",
     "duckdb>=1.5.5",
     "ipykernel>=7.3.0",
+    "ipywidgets>=8.1.9",
     "matplotlib>=3.11.2",
     "numpy>=2.4.6",
     "pandas>=3.0.6",
