@@ -6,11 +6,20 @@ over 30-day rolling windows from ACLED event data on S3, and export partitioned 
 to a shared cross-account S3 bucket for the Streamlit + DuckDB dashboard.
 """
 
+import os
 import subprocess
 import h3spark
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.window import Window
+
+
+# Python used by the executors on every node (venv with h3 + h3spark installed).
+# PySpark sends the *driver's* PYSPARK_PYTHON to the executors with each task, so it must be set
+# here, before the SparkSession is created. (The spark.pyspark.python config has no effect
+# when the driver is started with plain `python`.)
+EXECUTOR_PYTHON = "/home/ubuntu/spark-venv/bin/python"
+os.environ["PYSPARK_PYTHON"] = EXECUTOR_PYTHON
 
 
 def get_master_private_ip() -> str:
@@ -135,20 +144,32 @@ def compute_h3_hotspots(
         .withColumn("global_mean", F.avg("events_30d").over(day_window))
         .withColumn("global_std", F.stddev("events_30d").over(day_window))
         .withColumn("n_cells", F.count("h3_cell").over(day_window))
+        # Variance term of the Gi* denominator: (n*k - k^2) / (n - 1).
+        # try_divide returns NULL instead of raising under ANSI mode (default in Spark 4).
+        .withColumn(
+            "gi_variance_term",
+            F.try_divide(
+                (F.col("n_cells") * F.col("k_neighbors")) - (F.col("k_neighbors") ** 2),
+                F.col("n_cells") - 1,
+            ),
+        )
+        .withColumn(
+            "gi_denominator",
+            F.col("global_std") * F.sqrt(F.col("gi_variance_term")),
+        )
+        # Gi* is undefined when the denominator is 0, negative-rooted (NaN), or NULL
+        # (e.g. a day with very few active cells, where n_cells <= k_neighbors): score it 0
         .withColumn(
             "gi_star_zscore",
             F.when(
-                (F.col("global_std") > 0) & (F.col("n_cells") > 1),
-                (F.col("local_sum_events") - (F.col("global_mean") * F.col("k_neighbors")))
-                / (
-                    F.col("global_std")
-                    * F.sqrt(
-                        ((F.col("n_cells") * F.col("k_neighbors")) - (F.col("k_neighbors") ** 2))
-                        / (F.col("n_cells") - 1)
-                    )
+                F.col("gi_denominator") > 0,
+                F.try_divide(
+                    F.col("local_sum_events") - (F.col("global_mean") * F.col("k_neighbors")),
+                    F.col("gi_denominator"),
                 ),
             ).otherwise(F.lit(0.0)),
         )
+        .fillna({"gi_star_zscore": 0.0})
         .withColumn("is_hotspot", F.col("gi_star_zscore") >= 1.96)
     )
 

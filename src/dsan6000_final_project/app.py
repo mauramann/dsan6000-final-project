@@ -2,7 +2,7 @@
 app.py
 
 Interactive Streamlit + DuckDB + PyDeck dashboard reading partitioned Parquet
-directly from your shared cross-account S3 bucket.
+directly from S3 bucket or local parquet.
 """
 
 import os
@@ -65,8 +65,16 @@ def get_duckdb_conn() -> duckdb.DuckDBPyConnection:
     if DATA_SOURCE == "s3":
         con.execute("INSTALL httpfs; LOAD httpfs;")
         con.execute("INSTALL aws; LOAD aws;")
-        # Picks up EC2 IAM role or local ~/.aws/credentials automatically
-        con.execute("CALL load_aws_credentials();")
+        # Picks up the EC2 IAM role, env vars, or ~/.aws credentials via the AWS credential chain.
+        # Set AWS_PROFILE to use a named profile; AWS_DEFAULT_REGION to force a region.
+        profile = os.getenv("AWS_PROFILE", "").replace("'", "")
+        region = os.getenv("AWS_DEFAULT_REGION", "").replace("'", "")
+        options = ["TYPE S3", "PROVIDER credential_chain"]
+        if profile:
+            options += ["CHAIN 'config'", f"PROFILE '{profile}'"]
+        if region:
+            options.append(f"REGION '{region}'")
+        con.execute(f"CREATE OR REPLACE SECRET s3_cfg ({', '.join(options)})")
     return con
 
 
