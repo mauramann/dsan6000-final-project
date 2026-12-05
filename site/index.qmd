@@ -1,20 +1,36 @@
 ---
-title: DSAN 6000 Big Data and Cloud Computing Project
+title: "Improving Processes at ACLED with Big Data Concepts"
+subtitle: "DSAN 6000 Big Data and Cloud Computing Final Project"
 authors:
   - name: Ellie Byrd
-    roles: writing
-    corresponding: true
+    affiliation: Georgetown University<br>Data Science and Analytics
+    email: eb1481@georgetown.edu
   - name: Katie DiPaolo
-    roles: writing
-    corresponding: true
+    affiliation: Georgetown University<br>Data Science and Analytics
+    email: kmd347@georgetown.edu
   - name: Madison Williams
-    roles: writing
-    corresponding: true
+    affiliation: Georgetown University<br>Data Science and Analytics
+    email: mw1584@georgetown.edu
   - name: Maura Mann
-    roles: writing
-    corresponding: true
+    affiliation: Georgetown University<br>Data Science and Analytics
+    email: mm5514@georgetown.edu
+date: 2026-12-13
 bibliography: references.bib
+csl: chicago-17-no-url.csl
+title-block-banner: "#041e42"
+title-block-banner-color: "#e3e3e5"
+abstract: "TBD"
 ---
 
-## Section
-This is a simple placeholder for the manuscript's main document [@knuth84].
+## Introduction {#sec-1}
+
+## NLP {#sec-2}
+
+## Forecasting {#sec-3}
+
+## Dashboard Product {#sec-4}
+
+## References
+
+::: {#refs}
+:::
