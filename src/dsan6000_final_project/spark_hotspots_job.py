@@ -6,12 +6,20 @@ over 30-day rolling windows from ACLED event data on S3, and export partitioned 
 to a shared cross-account S3 bucket for the Streamlit + DuckDB dashboard.
 """
 
-from pathlib import Path
+import os
 import subprocess
 import h3spark
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.window import Window
+
+
+# Python used by the executors on every node (venv with h3 + h3spark installed).
+# PySpark sends the *driver's* PYSPARK_PYTHON to the executors with each task, so it must be set
+# here, before the SparkSession is created. (The spark.pyspark.python config has no effect
+# when the driver is started with plain `python`.)
+EXECUTOR_PYTHON = "/home/ubuntu/spark-venv/bin/python"
+os.environ["PYSPARK_PYTHON"] = EXECUTOR_PYTHON
 
 
 def get_master_private_ip() -> str:
@@ -28,7 +36,12 @@ def create_spark_session(app_name: str = "ACLED_Hotspots") -> SparkSession:
         .master(f"spark://{master_ip}:7077")
         .config("spark.jars.packages", "org.apache.hadoop:hadoop-aws:3.5.0")
         .config("spark.sql.adaptive.enabled", "true")
-        .config("spark.sql.shuffle.partitions", "24")
+        .config("spark.sql.shuffle.partitions", "16")
+        # Keep date derivation (from_unixtime / to_date) consistent regardless of node time zone
+        .config("spark.sql.session.timeZone", "UTC")
+        # Sized for t3.large workers (2 vCPU / 8 GB RAM): ~5 GB per executor, rest for OS/worker daemon
+        .config("spark.executor.memory", "4g")
+        .config("spark.executor.memoryOverhead", "1g")
         .getOrCreate()
     )
     return spark
@@ -37,8 +50,7 @@ def create_spark_session(app_name: str = "ACLED_Hotspots") -> SparkSession:
 def compute_h3_hotspots(
     spark: SparkSession,
     input_s3_uri: str,
-    local_output_dir: Path,
-    # output_s3_uri: str,
+    output_s3_uri: str,
     target_res: int = 6,
     k_ring: int = 1,
 ) -> None:
@@ -132,56 +144,36 @@ def compute_h3_hotspots(
         .withColumn("global_mean", F.avg("events_30d").over(day_window))
         .withColumn("global_std", F.stddev("events_30d").over(day_window))
         .withColumn("n_cells", F.count("h3_cell").over(day_window))
+        # Variance term of the Gi* denominator: (n*k - k^2) / (n - 1).
+        # try_divide returns NULL instead of raising under ANSI mode (default in Spark 4).
+        .withColumn(
+            "gi_variance_term",
+            F.try_divide(
+                (F.col("n_cells") * F.col("k_neighbors")) - (F.col("k_neighbors") ** 2),
+                F.col("n_cells") - 1,
+            ),
+        )
+        .withColumn(
+            "gi_denominator",
+            F.col("global_std") * F.sqrt(F.col("gi_variance_term")),
+        )
+        # Gi* is undefined when the denominator is 0, negative-rooted (NaN), or NULL
+        # (e.g. a day with very few active cells, where n_cells <= k_neighbors): score it 0
         .withColumn(
             "gi_star_zscore",
             F.when(
-                (F.col("global_std") > 0) & (F.col("n_cells") > 1),
-                (F.col("local_sum_events") - (F.col("global_mean") * F.col("k_neighbors")))
-                / (
-                    F.col("global_std")
-                    * F.sqrt(
-                        ((F.col("n_cells") * F.col("k_neighbors")) - (F.col("k_neighbors") ** 2))
-                        / (F.col("n_cells") - 1)
-                    )
+                F.col("gi_denominator") > 0,
+                F.try_divide(
+                    F.col("local_sum_events") - (F.col("global_mean") * F.col("k_neighbors")),
+                    F.col("gi_denominator"),
                 ),
             ).otherwise(F.lit(0.0)),
         )
+        .fillna({"gi_star_zscore": 0.0})
         .withColumn("is_hotspot", F.col("gi_star_zscore") >= 1.96)
     )
 
-    # # 8. Format for PyDeck (hex string H3 index) and write partitioned Parquet to S3
-    # dashboard_hotspots = (
-    #     hotspots_sdf
-    #     .withColumn("h3_hex", h3spark.int_to_str("h3_cell"))
-    #     .withColumn("date", F.to_date(F.from_unixtime("day_epoch")))
-    #     .withColumn("year", F.year("date"))
-    #     .select(
-    #         "h3_hex",
-    #         "date",
-    #         "year",
-    #         "region",
-    #         "country",
-    #         "events_30d",
-    #         "fatalities_30d",
-    #         "gi_star_zscore",
-    #         "is_hotspot",
-    #     )
-    # )
-
-    # (
-    #     dashboard_hotspots
-    #     .write
-    #     .mode("overwrite")
-    #     .partitionBy("year", "region")
-    #     .parquet(output_s3_uri)
-    # )
-
-    # distinct_cells.unpersist()
-
-    # 8. Write partitioned Parquet to a local file:// URI on the master node
-    local_output_dir.mkdir(parents=True, exist_ok=True)
-    local_uri = local_output_dir.resolve().as_uri()
-
+    # 8. Format for PyDeck (hex string H3 index) and write partitioned Parquet to S3
     dashboard_hotspots = (
         hotspots_sdf
         .withColumn("h3_hex", h3spark.int_to_str("h3_cell"))
@@ -200,14 +192,15 @@ def compute_h3_hotspots(
         )
     )
 
-    # Coalesce(1) per partition keeps the folder compact (~10-40 MB total) for easy sharing
+    # repartition by the partition columns (adds a shuffle, so the Gi* computation stays
+    # parallel) and yields roughly one file per year/region folder
     (
         dashboard_hotspots
-        .coalesce(1)
+        .repartition("year", "region")
         .write
         .mode("overwrite")
         .partitionBy("year", "region")
-        .parquet(local_uri)
+        .parquet(output_s3_uri)
     )
 
     distinct_cells.unpersist()
@@ -216,15 +209,11 @@ def compute_h3_hotspots(
 if __name__ == "__main__":
 
     INPUT_URI = "s3a://dsan6000-data/acled_events.parquet"
-    # Replace 'acled-group-project-2026' with your shared bucket name
-    OUTPUT_URI = "s3a://acled-group-project-2026/dashboard/hotspots_h3.parquet"
-    LOCAL_OUT = Path("./data/hotspots_h3.parquet")
+    OUTPUT_URI = "s3a://dsan6000-eb1481/dashboard/hotspots_h3.parquet"
 
     spark_session = create_spark_session()
     try:
-        # compute_h3_hotspots(spark_session, INPUT_URI, OUTPUT_URI, target_res=6, k_ring=1)
-        # print(f"Successfully wrote H3 hotspots to {OUTPUT_URI}")
-        compute_h3_hotspots(spark_session, INPUT_URI, LOCAL_OUT, target_res=6, k_ring=1)
-        print(f"Successfully wrote local H3 hotspots to {LOCAL_OUT.resolve()}")
+        compute_h3_hotspots(spark_session, INPUT_URI, OUTPUT_URI, target_res=6, k_ring=1)
+        print(f"Successfully wrote H3 hotspots to {OUTPUT_URI}")
     finally:
         spark_session.stop()

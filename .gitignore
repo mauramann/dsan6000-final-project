@@ -221,3 +221,5 @@ __marimo__/
 
 # Generated files
 /events.parquet
+*.parquet
+*.tgz
