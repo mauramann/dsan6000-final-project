@@ -2,9 +2,10 @@
 app.py
 
 Interactive Streamlit + DuckDB + PyDeck dashboard reading partitioned Parquet
-directly from S3 bucket or local parquet.
+directly from your shared cross-account S3 bucket.
 """
 
+import math
 import os
 from pathlib import Path
 
@@ -14,6 +15,7 @@ import pandas as pd
 import pydeck as pdk
 import streamlit as st
 from dotenv import load_dotenv
+import h3 
 
 # Load variables from a local .env file
 load_dotenv()
@@ -42,6 +44,7 @@ S3_HISTORY = f"{BASE_URI}/monthly_forecast_data.parquet"  # actual + NLP monthly
 S3_FORECASTS = f"{BASE_URI}/final_forecasts.parquet"  # next-month forecast
 
 ALL_REGIONS = "All regions"
+ALL_COUNTRIES = "All countries"
 
 REGION_VIEWS = {
     ALL_REGIONS: (20.0, 20.0, 1.5),
@@ -57,6 +60,8 @@ REGION_VIEWS = {
     "South America": (-13.0, -60.0, 3.3),
     "Central America": (15.0, -87.0, 4.8),
 }
+
+HAS_H3=True
 
 
 @st.cache_resource
@@ -80,7 +85,7 @@ def get_duckdb_conn() -> duckdb.DuckDBPyConnection:
 
 con = get_duckdb_conn()
 
-st.title("ACLED Violence Hotspots & Regional Forecasts")
+st.title("ACLED Conflict Hotspots & Regional Forecasts")
 st.caption(
     "Precision-weighted H3 hexagonal hotspots (30-day rolling Getis-Ord Gi* z-scores) "
     "paired with NLP-classified regional event forecasts."
@@ -150,6 +155,16 @@ if has_hotspots:
 
     selected_year = st.sidebar.selectbox("Year", years, index=len(years) - 1)
 
+    countries = con.execute(f"""
+        SELECT DISTINCT country
+        FROM read_parquet('{S3_HOTSPOTS}', hive_partitioning=true)
+        WHERE year = {int(selected_year)} AND country IS NOT NULL
+          {"" if is_all else "AND region = ?"}
+        ORDER BY country
+    """, [] if is_all else [selected_region]).df()["country"].tolist()
+
+    selected_country = st.sidebar.selectbox("Country", [ALL_COUNTRIES] + countries, index=0)
+
     dates = con.execute(f"""
         SELECT DISTINCT date
         FROM read_parquet('{S3_HOTSPOTS}', hive_partitioning=true)
@@ -168,17 +183,39 @@ if has_hotspots:
         min_value=-2.0,
         max_value=6.0,
         value=1.96,
-        step=0.1,
+        step=0.01,
+        format="%.2f",
         help="Gi* >= 1.96 indicates statistically significant spatial clustering at the 95% confidence level.",
     )
+    st.sidebar.caption(
+        "Z-score = how many standard deviations a hexagon's neighborhood is above the average "
+        "for that day (worldwide). **1.96** ≈ significant (95%), **2.58** ≈ strong (99%), "
+        "**3.29+** ≈ very strong. Raise it to see only the main clusters. Colors cap at 6."
+    )   
 
     extrude_3d = st.sidebar.checkbox("3D Hexagon Extrusion (by 30d Events)", value=True)
 
+    auto_zoom = st.sidebar.checkbox(
+        "Auto-zoom to hexagons",
+        value=HAS_H3,
+        disabled=not HAS_H3,
+        help="Centers and zooms the map on the hexagons currently shown."
+        if HAS_H3
+        else "Install the `h3` package (uv add h3) to enable auto-zoom.",
+    )
+
 
 @st.cache_data(ttl=3600)
-def load_hex_slice(region: str, year: int, target_date: str, z_thresh: float) -> pd.DataFrame:
+def load_hex_slice(
+    region: str, year: int, target_date: str, z_thresh: float, country: str = ALL_COUNTRIES
+) -> pd.DataFrame:
     region_sql = "" if region == ALL_REGIONS else "AND region = ?"
-    params = [target_date] + ([] if region == ALL_REGIONS else [region])
+    country_sql = "" if country == ALL_COUNTRIES else "AND country = ?"
+    params = (
+        [target_date]
+        + ([] if region == ALL_REGIONS else [region])
+        + ([] if country == ALL_COUNTRIES else [country])
+    )
     query = f"""
         SELECT
             h3_hex,
@@ -192,8 +229,34 @@ def load_hex_slice(region: str, year: int, target_date: str, z_thresh: float) ->
           AND date = CAST(? AS DATE)
           AND gi_star_zscore >= {z_thresh}
           {region_sql}
+          {country_sql}
     """
     return con.execute(query, params).df()
+
+
+def view_for_hexagons(hex_ids, pitch: float) -> pdk.ViewState | None:
+    """Center/zoom the map on the bounding box of the given H3 cells (approximate)."""
+    lats, lons = [], []
+    for cell in hex_ids:
+        try:
+            lat, lon = h3.cell_to_latlng(cell)
+        except Exception:
+            continue
+        lats.append(lat)
+        lons.append(lon)
+    if not lats:
+        return None
+    lat_span = max(max(lats) - min(lats), 0.3)
+    lon_span = max(max(lons) - min(lons), 0.3)
+    # ~900x500 px viewport, deck.gl 512px world tiles, ~30% padding around the hexagons
+    zoom = min(math.log2(480 / lon_span), math.log2(270 / lat_span))
+    zoom = max(1.2, min(9.0, zoom))
+    return pdk.ViewState(
+        latitude=(max(lats) + min(lats)) / 2,
+        longitude=(max(lons) + min(lons)) / 2,
+        zoom=zoom,
+        pitch=pitch,
+    )
 
 
 @st.cache_data(ttl=3600)
@@ -250,7 +313,9 @@ def load_forecast(region: str) -> pd.DataFrame:
 
 # --- Hotspot section (only when hotspot data is available) ---
 if has_hotspots:
-    df_hex = load_hex_slice(selected_region, int(selected_year), str(selected_date)[:10], float(min_z))
+    df_hex = load_hex_slice(
+        selected_region, int(selected_year), str(selected_date)[:10], float(min_z), selected_country
+    )
 
     kpi1, kpi2, kpi3 = st.columns(3)
     kpi1.metric("Active Hotspot Hexagons", f"{len(df_hex):,}")
@@ -263,7 +328,8 @@ if has_hotspots:
         f"{df_hex['fatalities_30d'].sum():,.1f}" if not df_hex.empty else "0.0",
     )
 
-    st.subheader(f"Hotspot Map — {selected_region} ({str(selected_date)[:10]})")
+    map_title = selected_region if selected_country == ALL_COUNTRIES else f"{selected_country}, {selected_region}"
+    st.subheader(f"Hotspot Map — {map_title} ({str(selected_date)[:10]})")
 
     if df_hex.empty:
         st.info("No hexagons exceed the selected Z-score threshold for this date.")
@@ -286,13 +352,11 @@ if has_hotspots:
             elevation_scale=500,
         )
 
-        lat, lon, zoom = REGION_VIEWS.get(selected_region, (15.0, 20.0, 3.0))
-        view_state = pdk.ViewState(
-            latitude=lat,
-            longitude=lon,
-            zoom=zoom,
-            pitch=35 if extrude_3d else 0,
-        )
+        pitch = 35 if extrude_3d else 0
+        view_state = view_for_hexagons(df_hex["h3_hex"], pitch) if (auto_zoom and HAS_H3) else None
+        if view_state is None:
+            lat, lon, zoom = REGION_VIEWS.get(selected_region, (15.0, 20.0, 3.0))
+            view_state = pdk.ViewState(latitude=lat, longitude=lon, zoom=zoom, pitch=pitch)
 
         st.pydeck_chart(
             pdk.Deck(
