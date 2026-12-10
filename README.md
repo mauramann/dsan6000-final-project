@@ -51,6 +51,17 @@ Run these steps on your EC2 instance.
 1. Connect your virtual environment kernel (`.venv`) to the Jupyter notebook.
 2. Create 3 worker nodes with 100 GiB of storage each before running.
 
+## Forecasting Steps 
+
+1. Run `models/spark.ipynb` and make sure `forecast_train_predictions.parquet` and `forecast_test_predictions.parquet` are saved in the project root. 
+2. From the project root, run: 
+
+   ```bash
+   uv run python models/forecasting.py
+   ```
+
+3. Save the generated `monthly_forecast_data.parquet` and `final_forecasts.parquet` files to the dashboard S3 folder or `data/dashboard/` for local use.
+
 ## Spark Geographic Hotspots Job
 
 The PySpark job (`src/dsan6000_final_project/spark_hotspots_job.py`) computes H3 Getis-Ord Gi* hotspots from ACLED event data and writes partitioned Parquet to the dashboard S3 bucket.
