@@ -24,9 +24,74 @@ abstract: "TBD"
 
 ## Introduction {#sec-1}
 
-## NLP {#sec-2}
+For our DSAN 6000 final project, we wanted to take the ACLED data set and come up with a way to improve efficiency for ACLED staff with a reformed data pipeline. Specifically, with this pipeline, we wanted to address the research question: “Can we expedite data classification, understand how much conflict will occur next, and determine where it concentrates?”. In order to break this question down even further, we decided to focus on three goals:
+
+1. Help ACLED categorize an event based on the word summary they get of the event.
+2. Create a way for ACLED to forecast the next month of events and event types.
+3. Develop a dashboard product to help ACLED staff visualize forecasted events and geographic event hotspots.
+
+Naturally, all three of these questions formed themselves into a new data pipeline where starting with event summaries and incorporating more data over the course of the process, we could end up with a dashboard of event counts and geographic hotspots.
+
+![](img/pipeline.png)
+
+A text summary about an event would come into ACLED where a text classification model could quickly ingest it and predict the event type. Then, this event prediction would join the data going into an event forecast model. The model would predict monthly event counts by type and region. Finally, these forecast results could be visualized with the addition of geographic features already provided in the ACLED data set on an interactive dashboard. Utilizing Spark, AWS, and DuckDB, ACLED staff would now have a scalable pipeline where they could monitor event forecasts and locations, which could help them decide where to concentrate staff resources in the future.
+
+## Natural Language Processing {#sec-2}
+
+The first part of the pipeline involves taking in an event summary and using a TF-IDF Logistic Regression model to predict the event type. We envisioned that this would reduce the amount of time it would take ACLED staff to manually categorize the event itself since some of the event summaries could eclipse several hundred words in length. This could even be adjusted in the future to predict event type directly from news articles themselves. 
+
+![](img/word_count_by_event.png)
+
+When we looked into the number of events in each event type during EDA, we noticed that there was a class imbalance. Around 40% of the events were ‘Protests’, which is significant considering there are six different event types.
+
+![](img/events_by_type.png)
+
+To make sure our TF-IDF model still got properly trained in the minority classes, we decided we wanted to maximize macro-F1. Additionally during EDA, we discovered that the most distinct words in the summaries were the location names. Therefore, we were concerned the model would focus on geography instead of word meaning, leading it to associate specific event types with specific locations, and creating a worse model. 
+
+We decided to compare two different TF-IDF models. One with standard stop words and location names removed and the other with only stop words removed. Besides filtering out different words, both models followed the same pre-processing and training. Three 100 GiB Spark Worker Nodes and one Master Node split 2,781,033 events in a 60/40 train/test split. Since we didn’t want the model to train on the future or on incomplete months, the split was done chronologically based on the ‘event_date’ variable and a separately created ‘month’ variable. The test set for the classifier was additionally split in half chronologically to create the training and test set for the forecast model since we wanted predicted event types to become a part of the forecasting model’s feature set. The data split is shown below.
+
+| Dataset Split | Events | Duration (Months) |
+| :--- | ---: | ---: |
+| Classifier Training Set | 1,692,206 | 311 |
+| Forecast Training Set (Classifier Test Set) | 541,727 | 18 |
+| Forecast Test Set (Classifier Test Set) | 547,100 | 16 |
+
+: Dataset splits, event counts, and time spans {#tbl-dataset-splits}
+
+After the data split, the same Spark workers were used to build both model pipelines and train both models on the training set. This involved using the pyspark.ml.feature module to turn event type labels to integers, filter the summary text, tokenize the text, and vectorize the text. When both TF-IDF Logistic Regression models were applied to the test set, we observed the following results.
+
+| Metric | Baseline Model | Locations Removed Model |
+| :---: | :---: | :---: |
+| Macro-F1 | **0.907** | 0.902 |
+| Accuracy | **0.936** | 0.935 |
+| Protests F1 | 0.988 | 0.988 |
+| Battles F1 | 0.868 | **0.880** |
+| Explosions/Remote Violence F1 | 0.945 | **0.948** |
+| Violence Against Civilians F1 | **0.886** | 0.878 |
+| Riots F1 | **0.859** | 0.849 |
+| Strategic Developments F1 | **0.898** | 0.868 |
+
+: NLP Results {#tbl-nlp-results}
+
+The macro-F1 score, which is what we wanted to maximize, was highest for the baseline model although the locations removed model was not far behind. With macro-F1 scores of 0.907 and 0.902, they are both classified as strong performers. Additionally, we added accuracy as a second metric to see how both models would perform against each other and both performed strongly and almost identical. When breaking down the F1 score for each class, both models performed the same with a score of 0.988 for the ‘Protests’ majority class. The baseline model performed better on the ‘Violence Against Civilians’, ‘Riots’, and ‘Strategic Developments’ classes while the locations removed model performed better on the ‘Battles’ and ‘Explosions/Remote Violence’ classes. Since our focus was macro-F1, we used the baseline model to form the predictions that were fed into the forecast model data. However, the locations removed model performed relatively well. Depending on the goal of ACLED staff, there may be a use for it, especially if they are doing a deep dive into a subset of the data like the ‘Battles’ class. Ultimately, the geographic location names did not harm the model and perhaps marginally helped since removing them created unexpected gaps in the summaries.
 
 ## Forecasting {#sec-3}
+
+Before making the forecasting model we looked at how the number of recorded events changed over time. We used DuckDB to group ACLED data by year and month and also looked for historical trends as well as potential seasonal patterns. By examining yearly event counts we found that the number of recorded events mostly increased from 1997 to 2025. It is important to note however that ACLED has increased its geographic coverage over time and this could explain some of the increase. Also, data for 2025 only goes through September.
+
+![](img/conflict_events_by_year.png)
+
+We then looked at monthly event counts to get a more detailed view of how event activity changes over periods of time. This helped us think about which historical features could be useful for forecasting future events. 
+
+![](img/conflict_events_by_month.png)
+
+We also looked at seasonality in order to see if certain months of the year tended to have more recorded events when compared with others. After adjusting for any differences in yearly event counts, it was found that March and June had approximately 7% more events than average, and August and November had around 6% fewer. Given, the differences between months are quite small which suggests that there may not be a super strong seasonal pattern at the global level. 
+
+![](img/seasonality.png)
+
+After doing some temporal EDA we began prepping the data and engineering features for the forecast model. The goal was to predict the number of events in each region for the following month. It was also meant to examine the portion of events that belonged to each event type. To connect this part of the project to the NLP portion we used the event type predictions from our logistic regression classifier to create historical count features. The data was grouped by month, region and event type which gave 3,564 observations across 33 months, 18 regions and 6 event types. September 2025 was taken out from our historical forecasting data because it was not a complete month. We wanted to focus on historical event activity when deciding which features to include in the model. Event counts from the previous three months were and a three-month average event counts were included to account for more recent trends. We also put in seasonal features and explored if event activity in neighboring regions could help make better predictions. The forecasting data was split chronologically using observations through May 2024 for training and observations from June 2024 through August 2025 for testing. Historical event counts from previous months were used when predicting each month. In order to forecast we started with poisson regression because we were predicting event counts. To find out if the model was improving our predictions, we created a baseline that used the previous month’s NLP-predicted event count as the forecast for the next month. We wanted to see if using a log transformation to historical count features would increase model performance since event counts undoubtedly varied a lot across event types as well as regions. Another version of the model was also tested that used event counts from neighboring regions during the earlier month. To compare models, mean absolute error and root mean squared error were used. Both of these metrics obviously gave us the difference between predicted and actual values, but RMSE gave bigger penalties to larger errors. 
+
+It was interesting because our first poisson regression model performed worse than the previous month baseline. But after using a log transformation on the historical count features there was a large improvement in performance compared to the first model. The log transformed model also did better than the baseline which reduced MAE by approx. 4.1%. Including event counts from nearby regions did not make much of a difference in the results. The models were also compared using a validation period in the training data and found that the long-transformed poisson had the lowest MAE. We decided to use this model for the final forecast based on the comparison. Next we retrained our selected model using all the available complete months with enough lag history and made forecasts for September 2025. The final results included predicted event counts by both event type and region, total predicted events in each region and the predicted proportion on each event type. Results were saved as a parquet file so they could be used in the interactive dashboard. While the approach was successful, our forecasting method does have a few limitations. For example, the improvement was quite small for the selected model performing better than the baseline of a few metrics. Our model might have some difficulty predicting sudden changes in conflict because it relies on historical event activity. In addition, the model comparisons were exploratory because we had already looked at the test results before doing the validation analysis. In the future we could see whether including more variables or using different types of forecasting methods could make the performance better. 
 
 ## Dashboard Product {#sec-4}
 
