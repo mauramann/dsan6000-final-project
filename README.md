@@ -51,6 +51,69 @@ Run these steps on your EC2 instance.
 1. Connect your virtual environment kernel (`.venv`) to the Jupyter notebook.
 2. Create 3 worker nodes with 100 GiB of storage each before running.
 
+## Spark Geographic Hotspots Job
+
+The PySpark job (`src/dsan6000_final_project/spark_hotspots_job.py`) computes H3 Getis-Ord Gi* hotspots from ACLED event data and writes partitioned Parquet to the dashboard S3 bucket.
+
+### Prerequisites
+
+- Spark cluster running (master + 4 worker nodes, 30 GiB storage each)
+- Worker venv at `/home/ubuntu/spark-venv/bin/python` with `h3`, `h3spark`, `pyspark` installed
+- IAM role or AWS credentials with read access to `s3a://dsan6000-data/` and write access to your dashboard bucket
+
+### Run on the Spark master node
+
+```bash
+# 1) Activate the project venv (has uv-locked deps)
+source .venv/bin/activate
+
+# 2) Run it from the master node, inside project folder
+uv run python src/dsan6000_final_project/spark_hotspots_job.py
+```
+
+The script hard-codes:
+- **Input**: `s3a://dsan6000-data/acled_events.parquet`
+- **Output**: `s3a://dsan6000-eb1481/dashboard/hotspots_h3.parquet` (partitioned by `year`, `region`)
+- **H3 resolution**: 6, **k-ring**: 1
+
+To change input/output paths, edit the `INPUT_URI` / `OUTPUT_URI` constants in the `__main__` block.
+
+## Running the Streamlit Dashboard
+
+The dashboard (`src/dsan6000_final_project/app.py`) reads the hotspots, forecasts, and historical data from S3 (or a local mirror) and renders an interactive PyDeck map + forecast charts.
+
+### Prerequisites
+
+- `.env` configured (see **How to Set Up**)
+- Hotspot Parquet already written by the Spark job to `s3://<bucket>/dashboard/hotspots_h3.parquet/`
+- Forecast files present at `s3://<bucket>/dashboard/monthly_forecast_data.parquet` and `final_forecasts.parquet`
+
+### Run locally or on EC2
+
+```bash
+# From the repo root with uv environment active
+uv run streamlit run src/dsan6000_final_project/app.py
+```
+
+The app binds to `0.0.0.0:8501` by default. Open `http://<host>:8501` in a browser.
+
+### Data source modes (via `.env`)
+
+| Variable | Values | Purpose |
+|----------|--------|---------|
+| `DATA_SOURCE` | `s3` (default) or `local` | Read dashboard data from S3 or local filesystem |
+| `BUCKET_NAME` | e.g. `dsan6000-eb1481` | S3 bucket containing the `dashboard/` folder |
+| `LOCAL_DATA_DIR` | default `./data/dashboard` | Local mirror of `s3://<bucket>/dashboard/` (used when `DATA_SOURCE=local`) |
+
+When `DATA_SOURCE=local`, ensure the directory structure mirrors the S3 layout:
+```
+data/dashboard/
+├── hotspots_h3.parquet/
+│   ├── year=2023/region=Western Africa/...
+├── monthly_forecast_data.parquet
+└── final_forecasts.parquet
+```
+
 ## Project Structure
 
 ```
