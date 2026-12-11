@@ -48,7 +48,7 @@ Run these steps on your EC2 instance.
 
 ## NLP Steps
 
-1. Connect your virtual environment kernel (`.venv`) to the Jupyter notebook.
+1. Connect your virtual environment kernel (`.venv`) to the Jupyter notebook for `models/spark.ipynb` or `models/nlp_comparison.ipynb`.
 2. Create 3 worker nodes with 100 GiB of storage each before running.
 
 ## Forecasting Steps 
