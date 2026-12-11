@@ -434,9 +434,9 @@ We also looked at seasonality in order to see if certain months of the
 year tended to have more recorded events when compared with others.
 After adjusting for any differences in yearly event counts, it was found
 that March and June had approximately 7\% more events than average, and
-August and November had around 6\% fewer. Given, the differences between
-months are quite small which suggests that there may not be a super
-strong seasonal pattern at the global level.
+August and November had around 6\% fewer. Overall, the differences
+between months are relatively small which suggests that there may not be
+a super strong seasonal pattern at the global level.
 
 \begin{figure}[H]
 
@@ -449,12 +449,12 @@ acleddata.com.}
 
 \end{figure}%
 
-After doing some temporal EDA we began prepping the data and engineering
-features for the forecast model. The goal was to predict the number of
-events in each region for the following month. It was also meant to
-examine the portion of events that belonged to each event type. To
-connect this part of the project to the NLP portion we used the event
-type predictions from our logistic regression classifier to create
+After doing some temporal EDA we began preparing the data and
+engineering features for the forecast model. The goal was to predict the
+number of events in each region for the following month. It was also
+meant to examine the proportion of events that belonged to each event
+type. To connect this part of the project to the NLP portion we used the
+event type predictions from our logistic regression classifier to create
 historical count features. The data was grouped by month, region and
 event type which gave 3,564 observations across 33 months, 18 regions
 and 6 event types. September 2025 was taken out from our historical
@@ -494,7 +494,7 @@ Forecasting Model & MAE & RMSE \\
 \endlastfoot
 Previous-month baseline & 64.19 & 181.86 \\
 Standard Poisson regression & 168.44 & 772.17 \\
-Log-transformed Poisson regression & 61.54 & 175.30 \\
+Log-transformed Poisson regression & \textbf{61.54} & \textbf{175.30} \\
 Spatial Poisson regression & 61.56 & 175.41 \\
 \end{longtable}
 
@@ -563,7 +563,7 @@ the events and fatalities are aggregated daily by cell, and we calculate
 rolling 30-day sums. Then we use the H3 index to find the cell's 6
 neighbors and join them. Per day, the pipeline computes the mean and
 standard deviation of the rolling sum across all cells, in order to
-calculate a Getis-Ord Gi* score (Esri, n.d.). This is a z-score the
+calculate a Getis-Ord Gi* score (Esri, n.d.). This is a z-score that
 tells us how far away from ``normal'' that cell and its neighbors are.
 For the default, a score of 1.96 or higher is flagged as a hotspot, with
 95\% confidence. The results are output to S3 as parquet partitioned by
