@@ -67,7 +67,6 @@
 
 
 \usepackage{longtable,booktabs,array}
-\newcounter{none} % for unnumbered tables
 \usepackage{calc} % for calculating minipage widths
 % Correct order of tables after \paragraph or \subparagraph
 \usepackage{etoolbox}
@@ -185,10 +184,6 @@
 \usepackage{bookmark}
 \IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
 \urlstyle{same}
-% fallback for those not using the hyperref driver hyperxmp:
-\makeatletter
-\@ifundefined{xmpquote}{\newcommand{\xmpquote}[1]{#1}}{}
-\makeatother
 \hypersetup{
   pdftitle={Improving Efficiency at ACLED with a Reformed Data Pipeline},
   colorlinks=true,
@@ -220,15 +215,15 @@ natural language processing, and geographic categories. We discovered
 the `notes' feature of the ACLED data set would be a good candidate for
 text analysis. Additionally, we saw how the number of events that ACLED
 tracks has greatly increased over time, indicating their expanding
-reach. This pointed us towards forecasting as they would want a way to
-know beforehand which regions will have more events that they may need
-to put resources towards. Finally, when looking at the geographic
-features, we learned that the number of events by geographic area
-greatly differs. In order to keep track of active hotspot areas, ACLED
-staff need a map incorporated into the dashboard to easily visualize
-this difference. All of these findings together led us to develop a new
-data pipeline that would help staff efficiently process new incoming
-data into useful insights.
+reach. This led us to forecasting, since they need to know in advance
+which regions are likely to see more events so they can allocate
+resources. Finally, when looking at the geographic features, we learned
+that the number of events by geographic area greatly differs. In order
+to keep track of active hotspot areas, ACLED staff need a map
+incorporated into the dashboard to easily visualize this difference. All
+of these findings together led us to develop a new data pipeline that
+would help staff efficiently process new incoming data into useful
+insights.
 \end{abstract}
 
 
@@ -465,14 +460,14 @@ event type which gave 3,564 observations across 33 months, 18 regions
 and 6 event types. September 2025 was taken out from our historical
 forecasting data because it was not a complete month. We wanted to focus
 on historical event activity when deciding which features to include in
-the model. Event counts from the previous three months were included and
-a three-month average event counts were included to account for more
-recent trends. We also put in seasonal features and explored if event
-activity in neighboring regions could help make better predictions. The
-forecasting data was split chronologically using observations through
-May 2024 for training and observations from June 2024 through August
-2025 for testing. Historical event counts from previous months were used
-when predicting each month. In order to forecast we started with poisson
+the model. We included event counts from the previous three months, as
+well as a three-month rolling average, to account for recent trends. We
+also put in seasonal features and explored if event activity in
+neighboring regions could help make better predictions. The forecasting
+data was split chronologically using observations through May 2024 for
+training and observations from June 2024 through August 2025 for
+testing. Historical event counts from previous months were used when
+predicting each month. In order to forecast we started with poisson
 regression because we were predicting event counts. To find out if the
 model was improving our predictions, we created a baseline that used the
 previous month's NLP-predicted event count as the forecast for the next
@@ -723,7 +718,7 @@ working with text classification, and spatiotemporal event analysis.
 
 \subsection{References}\label{references}
 
-\protect\phantomsection\label{refs}
+\phantomsection\label{refs}
 \begin{CSLReferences}{1}{0}
 \bibitem[\citeproctext]{ref-Chotard2026h3spark}
 Chotard, Joseph. 2026. {``{h3spark}: {H3} for {PySpark}.''}

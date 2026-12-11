@@ -2,7 +2,7 @@
 <html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
 
 <meta charset="utf-8">
-<meta name="generator" content="quarto-1.10.18">
+<meta name="generator" content="quarto-1.7.32">
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
@@ -10,16 +10,10 @@
 
 <title>Improving Efficiency at ACLED with a Reformed Data Pipeline</title>
 <style>
-/* Default styles provided by pandoc.
-** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
-*/
+code{white-space: pre-wrap;}
 span.smallcaps{font-variant: small-caps;}
-div.columns{display: flex; gap: 1.5em;}
-div.column{flex: auto;}
-@media screen {
-div.columns{gap: min(4vw, 1.5em);}
-div.column{overflow-x: auto;}
-}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
 div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
 ul.task-list{list-style: none;}
 ul.task-list li input[type="checkbox"] {
@@ -57,10 +51,10 @@ div.csl-indent {
 <script src="site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="site_libs/quarto-html/anchor.min.js"></script>
 <link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-64a204ab8560d761af7679ceaba22944.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-37eea08aefeeee20ff55810ff984fec1.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-76ad5604316cd2a15e4a8fe9a6421295.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-29c402696281865c52d8a0fa05a3905c.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script src="site_libs/quarto-contrib/glightbox/glightbox.min.js"></script>
 <link href="site_libs/quarto-contrib/glightbox/glightbox.min.css" rel="stylesheet">
 <link href="site_libs/quarto-contrib/glightbox/lightbox.css" rel="stylesheet">
@@ -85,7 +79,7 @@ background: #041e42;
 
 <link rel="stylesheet" href="style.css">
 <meta name="citation_title" content="Improving Efficiency at ACLED with a Reformed Data Pipeline">
-<meta name="citation_abstract" content="In this project, we look to create a final dashboard product to help ACLED staff visualize forecasted events. We started off with exploratory data analysis, where we split the ACLED data features into temporal, natural language processing, and geographic categories. We discovered the ‘notes’ feature of the ACLED data set would be a good candidate for text analysis. Additionally, we saw how the number of events that ACLED tracks has greatly increased over time, indicating their expanding reach. This pointed us towards forecasting as they would want a way to know beforehand which regions will have more events that they may need to put resources towards. Finally, when looking at the geographic features, we learned that the number of events by geographic area greatly differs. In order to keep track of active hotspot areas, ACLED staff need a map incorporated into the dashboard to easily visualize this difference. All of these findings together led us to develop a new data pipeline that would help staff efficiently process new incoming data into useful insights.
+<meta name="citation_abstract" content="In this project, we look to create a final dashboard product to help ACLED staff visualize forecasted events. We started off with exploratory data analysis, where we split the ACLED data features into temporal, natural language processing, and geographic categories. We discovered the ‘notes’ feature of the ACLED data set would be a good candidate for text analysis. Additionally, we saw how the number of events that ACLED tracks has greatly increased over time, indicating their expanding reach. This led us to forecasting, since they need to know in advance which regions are likely to see more events so they can allocate resources. Finally, when looking at the geographic features, we learned that the number of events by geographic area greatly differs. In order to keep track of active hotspot areas, ACLED staff need a map incorporated into the dashboard to easily visualize this difference. All of these findings together led us to develop a new data pipeline that would help staff efficiently process new incoming data into useful insights.
 ">
 <meta name="citation_author" content="Ellie Byrd">
 <meta name="citation_author" content="Katie DiPaolo">
@@ -171,7 +165,7 @@ background: #041e42;
     <div>
       <div class="abstract">
         <div class="block-title">Abstract</div>
-        <p>In this project, we look to create a final dashboard product to help ACLED staff visualize forecasted events. We started off with exploratory data analysis, where we split the ACLED data features into temporal, natural language processing, and geographic categories. We discovered the ‘notes’ feature of the ACLED data set would be a good candidate for text analysis. Additionally, we saw how the number of events that ACLED tracks has greatly increased over time, indicating their expanding reach. This pointed us towards forecasting as they would want a way to know beforehand which regions will have more events that they may need to put resources towards. Finally, when looking at the geographic features, we learned that the number of events by geographic area greatly differs. In order to keep track of active hotspot areas, ACLED staff need a map incorporated into the dashboard to easily visualize this difference. All of these findings together led us to develop a new data pipeline that would help staff efficiently process new incoming data into useful insights.</p>
+        <p>In this project, we look to create a final dashboard product to help ACLED staff visualize forecasted events. We started off with exploratory data analysis, where we split the ACLED data features into temporal, natural language processing, and geographic categories. We discovered the ‘notes’ feature of the ACLED data set would be a good candidate for text analysis. Additionally, we saw how the number of events that ACLED tracks has greatly increased over time, indicating their expanding reach. This led us to forecasting, since they need to know in advance which regions are likely to see more events so they can allocate resources. Finally, when looking at the geographic features, we learned that the number of events by geographic area greatly differs. In order to keep track of active hotspot areas, ACLED staff need a map incorporated into the dashboard to easily visualize this difference. All of these findings together led us to develop a new data pipeline that would help staff efficiently process new incoming data into useful insights.</p>
       </div>
     </div>
 
@@ -354,7 +348,7 @@ Table&nbsp;2: NLP Results
 <figcaption>Source: ACLED (Armed Conflict Location &amp; Event Data), acleddata.com.</figcaption>
 </figure>
 </div>
-<p>After doing some temporal EDA we began prepping the data and engineering features for the forecast model. The goal was to predict the number of events in each region for the following month. It was also meant to examine the portion of events that belonged to each event type. To connect this part of the project to the NLP portion we used the event type predictions from our logistic regression classifier to create historical count features. The data was grouped by month, region and event type which gave 3,564 observations across 33 months, 18 regions and 6 event types. September 2025 was taken out from our historical forecasting data because it was not a complete month. We wanted to focus on historical event activity when deciding which features to include in the model. Event counts from the previous three months were included and a three-month average event counts were included to account for more recent trends. We also put in seasonal features and explored if event activity in neighboring regions could help make better predictions. The forecasting data was split chronologically using observations through May 2024 for training and observations from June 2024 through August 2025 for testing. Historical event counts from previous months were used when predicting each month. In order to forecast we started with poisson regression because we were predicting event counts. To find out if the model was improving our predictions, we created a baseline that used the previous month’s NLP-predicted event count as the forecast for the next month. We wanted to see if using a log transformation to historical count features would increase model performance since event counts undoubtedly varied a lot across event types as well as regions. Another version of the model was also tested that used event counts from neighboring regions during the earlier month. To compare models, mean absolute error and root mean squared error were used. Both of these metrics obviously gave us the difference between predicted and actual values, but RMSE gave bigger penalties to larger errors.</p>
+<p>After doing some temporal EDA we began prepping the data and engineering features for the forecast model. The goal was to predict the number of events in each region for the following month. It was also meant to examine the portion of events that belonged to each event type. To connect this part of the project to the NLP portion we used the event type predictions from our logistic regression classifier to create historical count features. The data was grouped by month, region and event type which gave 3,564 observations across 33 months, 18 regions and 6 event types. September 2025 was taken out from our historical forecasting data because it was not a complete month. We wanted to focus on historical event activity when deciding which features to include in the model. We included event counts from the previous three months, as well as a three-month rolling average, to account for recent trends. We also put in seasonal features and explored if event activity in neighboring regions could help make better predictions. The forecasting data was split chronologically using observations through May 2024 for training and observations from June 2024 through August 2025 for testing. Historical event counts from previous months were used when predicting each month. In order to forecast we started with poisson regression because we were predicting event counts. To find out if the model was improving our predictions, we created a baseline that used the previous month’s NLP-predicted event count as the forecast for the next month. We wanted to see if using a log transformation to historical count features would increase model performance since event counts undoubtedly varied a lot across event types as well as regions. Another version of the model was also tested that used event counts from neighboring regions during the earlier month. To compare models, mean absolute error and root mean squared error were used. Both of these metrics obviously gave us the difference between predicted and actual values, but RMSE gave bigger penalties to larger errors.</p>
 <div id="tbl-forecast-results" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-forecast-results-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -509,14 +503,13 @@ Raleigh, Clionadh, Roudabeh Kishi, and Andrew Linke. 2023. <span>“<a href="htt
       e.clearSelection();
     }
     const getTextToCopy = function(trigger) {
-      const outerScaffold = trigger.parentElement.cloneNode(true);
-      const codeEl = outerScaffold.querySelector('code');
-      for (const childEl of codeEl.children) {
-        if (isCodeAnnotation(childEl)) {
-          childEl.remove();
+        const codeEl = trigger.previousElementSibling.cloneNode(true);
+        for (const childEl of codeEl.children) {
+          if (isCodeAnnotation(childEl)) {
+            childEl.remove();
+          }
         }
-      }
-      return codeEl.innerText;
+        return codeEl.innerText;
     }
     const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
       text: getTextToCopy
