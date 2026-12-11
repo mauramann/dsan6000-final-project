@@ -2,7 +2,7 @@
 <html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
 
 <meta charset="utf-8">
-<meta name="generator" content="quarto-1.7.32">
+<meta name="generator" content="quarto-1.10.18">
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
@@ -10,10 +10,16 @@
 
 <title>Improving Efficiency at ACLED with a Reformed Data Pipeline</title>
 <style>
-code{white-space: pre-wrap;}
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
 span.smallcaps{font-variant: small-caps;}
-div.columns{display: flex; gap: min(4vw, 1.5em);}
-div.column{flex: auto; overflow-x: auto;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
 div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
 ul.task-list{list-style: none;}
 ul.task-list li input[type="checkbox"] {
@@ -51,10 +57,10 @@ div.csl-indent {
 <script src="site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="site_libs/quarto-html/anchor.min.js"></script>
 <link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-37eea08aefeeee20ff55810ff984fec1.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-64a204ab8560d761af7679ceaba22944.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-29c402696281865c52d8a0fa05a3905c.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-76ad5604316cd2a15e4a8fe9a6421295.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script src="site_libs/quarto-contrib/glightbox/glightbox.min.js"></script>
 <link href="site_libs/quarto-contrib/glightbox/glightbox.min.css" rel="stylesheet">
 <link href="site_libs/quarto-contrib/glightbox/lightbox.css" rel="stylesheet">
@@ -91,6 +97,8 @@ background: #041e42;
 <meta name="citation_online_date" content="2026-12-13">
 <meta name="citation_language" content="en">
 <meta name="citation_reference" content="citation_title=Political instability patterns are obscured by conflict dataset scope conditions, sources, and coding choices;,citation_author=Clionadh Raleigh;,citation_author=Roudabeh Kishi;,citation_author=Andrew Linke;,citation_publication_date=2023;,citation_cover_date=2023;,citation_year=2023;,citation_doi=10.1057/s41599-023-01559-4;,citation_volume=10;,citation_journal_title=Humanities and Social Sciences Communications;">
+<meta name="citation_reference" content="citation_title=h3spark: H3 for PySpark;,citation_author=Joseph Chotard;,citation_publication_date=2026;,citation_cover_date=2026;,citation_year=2026;,citation_publisher=https://pypi.org/project/h3spark/;">
+<meta name="citation_reference" content="citation_title=How hot spot analysis (Getis-Ord Gi*) works;,citation_author=Esri;,citation_fulltext_html_url=https://doc.esri.com/en/arcgis-pro/latest/tool-reference/spatial-statistics/h-how-hot-spot-analysis-getis-ord-gi-spatial-stati.html;,citation_publisher=ArcGIS Pro Tool Reference;">
 </head>
 
 <body class="quarto-light">
@@ -179,8 +187,10 @@ background: #041e42;
   <li><a href="#sec-1" id="toc-sec-1" class="nav-link active" data-scroll-target="#sec-1"><span class="header-section-number">1</span> Introduction</a></li>
   <li><a href="#sec-2" id="toc-sec-2" class="nav-link" data-scroll-target="#sec-2"><span class="header-section-number">2</span> Natural Language Processing</a></li>
   <li><a href="#sec-3" id="toc-sec-3" class="nav-link" data-scroll-target="#sec-3"><span class="header-section-number">3</span> Forecasting</a></li>
-  <li><a href="#sec-4" id="toc-sec-4" class="nav-link" data-scroll-target="#sec-4"><span class="header-section-number">4</span> Dashboard Product</a></li>
-  <li><a href="#references" id="toc-references" class="nav-link" data-scroll-target="#references"><span class="header-section-number">5</span> References</a></li>
+  <li><a href="#sec-4" id="toc-sec-4" class="nav-link" data-scroll-target="#sec-4"><span class="header-section-number">4</span> Geospatial Analysis</a></li>
+  <li><a href="#sec-5" id="toc-sec-5" class="nav-link" data-scroll-target="#sec-5"><span class="header-section-number">5</span> Dashboard</a></li>
+  <li><a href="#sec-6" id="toc-sec-6" class="nav-link" data-scroll-target="#sec-6"><span class="header-section-number">6</span> Conclusion</a></li>
+  <li><a href="#references" id="toc-references" class="nav-link" data-scroll-target="#references"><span class="header-section-number">7</span> References</a></li>
   </ul>
 </nav>
 </div>
@@ -345,14 +355,101 @@ Table&nbsp;2: NLP Results
 </figure>
 </div>
 <p>After doing some temporal EDA we began prepping the data and engineering features for the forecast model. The goal was to predict the number of events in each region for the following month. It was also meant to examine the portion of events that belonged to each event type. To connect this part of the project to the NLP portion we used the event type predictions from our logistic regression classifier to create historical count features. The data was grouped by month, region and event type which gave 3,564 observations across 33 months, 18 regions and 6 event types. September 2025 was taken out from our historical forecasting data because it was not a complete month. We wanted to focus on historical event activity when deciding which features to include in the model. Event counts from the previous three months were included and a three-month average event counts were included to account for more recent trends. We also put in seasonal features and explored if event activity in neighboring regions could help make better predictions. The forecasting data was split chronologically using observations through May 2024 for training and observations from June 2024 through August 2025 for testing. Historical event counts from previous months were used when predicting each month. In order to forecast we started with poisson regression because we were predicting event counts. To find out if the model was improving our predictions, we created a baseline that used the previous month’s NLP-predicted event count as the forecast for the next month. We wanted to see if using a log transformation to historical count features would increase model performance since event counts undoubtedly varied a lot across event types as well as regions. Another version of the model was also tested that used event counts from neighboring regions during the earlier month. To compare models, mean absolute error and root mean squared error were used. Both of these metrics obviously gave us the difference between predicted and actual values, but RMSE gave bigger penalties to larger errors.</p>
-<p>It was interesting because our first poisson regression model performed worse than the previous month baseline. But after using a log transformation on the historical count features there was a large improvement in performance compared to the first model. The log transformed model also did better than the baseline which reduced MAE by approx. 4.1%. Including event counts from nearby regions did not make much of a difference in the results. The models were also compared using a validation period in the training data and found that the long-transformed poisson had the lowest MAE. We decided to use this model for the final forecast based on the comparison. Next we retrained our selected model using all the available complete months with enough lag history and made forecasts for September 2025. The final results included predicted event counts by both event type and region, total predicted events in each region and the predicted proportion on each event type. Results were saved as a parquet file so they could be used in the interactive dashboard. While the approach was successful, our forecasting method does have a few limitations. For example, the improvement was quite small for the selected model performing better than the baseline of a few metrics. Our model might have some difficulty predicting sudden changes in conflict because it relies on historical event activity. In addition, the model comparisons were exploratory because we had already looked at the test results before doing the validation analysis. In the future we could see whether including more variables or using different types of forecasting methods could make the performance better.</p>
+<div id="tbl-forecast-results" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-forecast-results-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;3: Forecasting Results
+</figcaption>
+<div aria-describedby="tbl-forecast-results-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th style="text-align: center;">Forecasting Model</th>
+<th style="text-align: center;">MAE</th>
+<th style="text-align: center;">RMSE</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: center;">Previous-month baseline</td>
+<td style="text-align: center;">64.19</td>
+<td style="text-align: center;">181.86</td>
+</tr>
+<tr class="even">
+<td style="text-align: center;">Standard Poisson regression</td>
+<td style="text-align: center;">168.44</td>
+<td style="text-align: center;">772.17</td>
+</tr>
+<tr class="odd">
+<td style="text-align: center;">Log-transformed Poisson regression</td>
+<td style="text-align: center;">61.54</td>
+<td style="text-align: center;">175.30</td>
+</tr>
+<tr class="even">
+<td style="text-align: center;">Spatial Poisson regression</td>
+<td style="text-align: center;">61.56</td>
+<td style="text-align: center;">175.41</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>It was interesting because our first Poisson regression model performed worse than the previous month baseline. But after using a log transformation on the historical count features there was a large improvement in performance compared to the first model. The log transformed model also did better than the baseline which reduced MAE by approximately 4.1%. Including event counts from nearby regions (spatial model) did not make much of a difference in the results. The models were also compared using a validation period in the training data and found that the log-transformed Poisson had the lowest MAE. We decided to use this model for the final forecast based on the comparison. Next we retrained our selected model using all the available complete months with enough lag history and made forecasts for September 2025. The final results included predicted event counts by both event type and region, total predicted events in each region and the predicted proportion on each event type. Results were saved as a parquet file so they could be used in the interactive dashboard. While the approach was successful, our forecasting method does have a few limitations. For example, the improvement was quite small for the selected model performing better than the baseline of a few metrics. Our model might have some difficulty predicting sudden changes in conflict because it relies on historical event activity. In addition, the model comparisons were exploratory because we had already looked at the test results before doing the validation analysis. In the future we could see whether including more variables or using different types of forecasting methods could make the performance better.</p>
 </section>
 <section id="sec-4" class="level2" data-number="4">
-<h2 data-number="4" class="anchored" data-anchor-id="sec-4"><span class="header-section-number">4</span> Dashboard Product</h2>
+<h2 data-number="4" class="anchored" data-anchor-id="sec-4"><span class="header-section-number">4</span> Geospatial Analysis</h2>
+<p>The final thing we wanted to look into was the geographic spread of events. As shown in the time-series exploratory analysis, the number of events ACLED records per year is increasing as they expand their scope and the regions they cover. Thus we wanted to capture this as hotspots in a map for the dashboard.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><a href="img/events_by_region.png" class="lightbox" data-gallery="quarto-lightbox-gallery-7" title="Source: ACLED (Armed Conflict Location &amp; Event Data), acleddata.com."><img src="img/events_by_region.png" class="img-fluid figure-img" alt="Source: ACLED (Armed Conflict Location &amp; Event Data), acleddata.com."></a></p>
+<figcaption>Source: ACLED (Armed Conflict Location &amp; Event Data), acleddata.com.</figcaption>
+</figure>
+</div>
+<p>The geographic hotspots pipeline was created using Spark. This job used 4 t3.large worker nodes with 30GB of disk space through AWS EC2, and utilized h3spark, a third party Spark library <span class="citation" data-cites="Chotard2026h3spark">(<a href="#ref-Chotard2026h3spark" role="doc-biblioref">Chotard 2026</a>)</span>. H3 is a spatial indexing system that covers the globe in hexagons, and h3spark is the Spark version. Because a few parts of the pipeline needed the Python H3 UDFs, we had to create dedicated virtual environments on each worker with h3spark and h3, in order for the workers to do the work, not the master.</p>
+<p>For the pipeline, it loads the data from parquet in S3 and then cleans it, dropping rows with missing location coordinates or dates. It uses the event’s geo-precision value to weight by, 1.0 for an exact location, 0.5 for in the vicinity, and 0.1 for a provincial centroid. Thus less precisely located events count for less in our hotspot calculations, both as events and as fatalities. Then the events are assigned to h3 cells at resolution 6, resulting in hexagons of roughly 36 km^2. Then the events and fatalities are aggregated daily by cell, and we calculate rolling 30-day sums. Then we use the H3 index to find the cell’s 6 neighbors and join them. Per day, the pipeline computes the mean and standard deviation of the rolling sum across all cells, in order to calculate a Getis-Ord Gi* score <span class="citation" data-cites="EsriHotSpotAnalysis">(<a href="#ref-EsriHotSpotAnalysis" role="doc-biblioref">Esri, n.d.</a>)</span>. This is a z-score the tells us how far away from “normal” that cell and its neighbors are. For the default, a score of 1.96 or higher is flagged as a hotspot, with 95% confidence. The results are output to S3 as parquet partitioned by year and region.</p>
 </section>
-<section id="references" class="level2" data-number="5">
-<h2 data-number="5" class="anchored" data-anchor-id="references"><span class="header-section-number">5</span> References</h2>
+<section id="sec-5" class="level2" data-number="5">
+<h2 data-number="5" class="anchored" data-anchor-id="sec-5"><span class="header-section-number">5</span> Dashboard</h2>
+<p>Finally, we combine the results from event type prediction, forecasting, and the geographic hotspots into an interactive dashboard. It is built mainly with Streamlit, DuckDB, and PyDeck. Streamlit allows us to write the dashboard as a plain Python script, with widgets like the region dropdown filter and z-score slider single function calls. This makes the editing and deployment of the dashboard fast and simple because it is all in one file. In order to pull the data into the dashboard, we use DuckDB as the query engine. It runs SQL directly on parquet files, both from the local disk or S3. This allows each filter selection on the dashboard to be a query that only reads a small slice of the parquet, not the whole dataset, so it can handle data larger than memory. With Streamlit caching on top, this means that repeated selections will load even quicker. For the hotspot map, we use PyDeck, a wrapper for the deck.gl mapping library. It has a built in H3 layer functionality, so the map can be drawn straight from the H3 index strings in the parquet file. We built environment functionality into the dashboard so that depending on your settings the dashboard can either pull from local data stored on disk, or from an S3 bucket. Local mode allows easy changes to the dashboard during development and demo, without needing to log in to AWS and update credentials. That being said, the pipeline we developed could be easily transformed into scheduled jobs that add chunked parquet, and the S3 mode would allow the updated data to be read into the dashboard.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><a href="img/dashboard_main.png" class="lightbox" data-gallery="quarto-lightbox-gallery-8" title="Dashboard: Main View"><img src="img/dashboard_main.png" class="img-fluid figure-img" alt="Dashboard: Main View"></a></p>
+<figcaption>Dashboard: Main View</figcaption>
+</figure>
+</div>
+<p>The dashboard sidebar lets the user filter the map by region or country, year, and end date of the 30-day window. A minimum Gi* z-score slider, defaulting to the 95% significance threshold of 1.96, controls which hexagons are shown. If you lower the threshold, more hotspots will appear, but they are less statistically significant. Summary metrics at the top report the number of active hotspot hexagons and the precision-weighted event and fatality totals for the selected window. In this view (all regions, window ending 26 September 2025), 8 hexagons exceed the threshold, with 791.8 weighted events and 1,547.3 weighted fatalities in the 30 days. If the filters applied do not result in any hotspots, then the map will disappear and be replaced with a banner saying “No hexagons exceed the selected Z-score threshold for this date.”</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><a href="img/dashboard_middle_east.png" class="lightbox" data-gallery="quarto-lightbox-gallery-9" title="Dashboard: Zoomed Map"><img src="img/dashboard_middle_east.png" class="img-fluid figure-img" alt="Dashboard: Zoomed Map"></a></p>
+<figcaption>Dashboard: Zoomed Map</figcaption>
+</figure>
+</div>
+<p>The above photo shows a more specific view of what the hotspots appear as. Each hexagon is an H3 cell, and its color runs from yellow to orange to red based on the Gi* z-score. 3D column height shows the 30-day precision-weighted event count, which can be toggled on and off using the sidebar, since it might take longer to load. In this image, significant hotspots are tightly concentrated along the Gaza Strip, with the tallest columns on the northern side. Because Gi* includes neighboring cells, the contiguous cluster of tall red hexagons reflects a regional concentration and not a single outlier cell.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><a href="img/dashboard_forecasting.png" class="lightbox" data-gallery="quarto-lightbox-gallery-10" title="Dashboard: Forecasting"><img src="img/dashboard_forecasting.png" class="img-fluid figure-img" alt="Dashboard: Forecasting"></a></p>
+<figcaption>Dashboard: Forecasting</figcaption>
+</figure>
+</div>
+<p>The bottom part of the dashboard includes the regional event forecasting results. The line chart plots monthly actual event counts by event type from 2023 to August 2025, with the NLP-classified counts as optional dotted lines using the checkbox. Dots at the right edge show the one-month-ahead forecast for September 2025. As shown, the NLP counts track the actual counts closely. The bar chart breaks down the forecast total of 5,835 events by type, led by Protests (about 2,300), followed by Explosions/Remote violence (about 1,200). This section is also affected by the sidebar region filter, so it defaults to all regions but can be drilled-down for specific regions.</p>
+</section>
+<section id="sec-6" class="level2" data-number="6">
+<h2 data-number="6" class="anchored" data-anchor-id="sec-6"><span class="header-section-number">6</span> Conclusion</h2>
+<p>In this project, we asked whether we could expedite data classification, anticipate how many events will occur next, and determine where events concentrate for an organization like ACLED. Our pipeline addressed each part of that question. A TF-IDF logistic regression classifier labeled events from their summaries with a macro-F1 of 0.907, a log-transformed Poisson regression forecasted next-month event counts by region and event type with about 4.1% lower MAE than a previous-month baseline, and a Getis-Ord Gi* analysis on H3 hexagons identified geographic hotspots. The dashboard brings these results together so that staff can explore forecasts and hotspots in one place.</p>
+<p>One of the main strengths of this design is that it can grow with ACLED’s data. The expensive work, which is training the classifier and calculating hotspot statistics across millions of events, is done in Spark, so a larger data set can be handled by adding worker nodes. We processed 2,781,033 events with only three to four small workers, and the dashboard is kept separate from that heavy processing. Because the results are stored as Parquet partitioned by year and region, and DuckDB only reads the slice a given filter needs, the dashboard should stay responsive as the history gets longer. This matters because ACLED’s event counts have grown every year as their coverage expands. The same structure also supports updates over time. As described earlier, the pipeline could be edited to run as scheduled jobs that classify new events and add new Parquet partitions to S3, which the dashboard would read in the S3 mode. Since each hotspot score only depends on the previous 30 days, an update would only need to recompute recent windows and not the full history.</p>
+<p>There are also several ways this work could be extended. For forecasting, our improvement over the baseline was small and our model comparisons were exploratory, so future work could use a separate validation period with rolling-origin evaluation, add outside variables, try other model types, and report prediction intervals and longer horizons. The forecasts are currently regional while the hotspots are at the hexagon level, so forecasting at a finer spatial scale would connect the two parts of the dashboard more directly. The hotspot method could also be refined. At the moment the Gi* statistics are calculated across the cells that had events on a given day and relative to all regions worldwide, so including inactive cells as zeros and computing scores within each region would make the comparison more precise. On the text side, the classifier could be adapted to predict event type from news articles directly or compared against stronger language models. Finally, the dashboard could add forecast-versus-actual tracking as new months arrive, alerts when new hotspots emerge, and a deployed, access-controlled version. Testing it with ACLED staff would also let us measure how much time it actually saves, which we have not yet been able to evaluate.</p>
+<p>Overall, this project shows how a single pipeline can move from raw event summaries to forecasts and hotspot maps. It could scale into a regularly updated tool to help ACLED decide where to concentrate its resources, and the concepts employed are applicable to any organization working with text classification, and spatiotemporal event analysis.</p>
+</section>
+<section id="references" class="level2" data-number="7">
+<h2 data-number="7" class="anchored" data-anchor-id="references"><span class="header-section-number">7</span> References</h2>
 <div id="refs" class="references csl-bib-body hanging-indent" data-entry-spacing="0" role="list">
+<div id="ref-Chotard2026h3spark" class="csl-entry" role="listitem">
+Chotard, Joseph. 2026. <span>“<span class="nocase">h3spark</span>: <span>H3</span> for <span>PySpark</span>.”</span> <a href="https://pypi.org/project/h3spark/" class="uri">https://pypi.org/project/h3spark/</a>.
+</div>
+<div id="ref-EsriHotSpotAnalysis" class="csl-entry" role="listitem">
+Esri. n.d. <span>“<a href="https://doc.esri.com/en/arcgis-pro/latest/tool-reference/spatial-statistics/h-how-hot-spot-analysis-getis-ord-gi-spatial-stati.html">How Hot Spot Analysis (<span>Getis-Ord Gi*</span>) Works</a>.”</span> ArcGIS Pro Tool Reference.
+</div>
 <div id="ref-raleigh2023political" class="csl-entry" role="listitem">
 Raleigh, Clionadh, Roudabeh Kishi, and Andrew Linke. 2023. <span>“<a href="https://doi.org/10.1057/s41599-023-01559-4">Political Instability Patterns Are Obscured by Conflict Dataset Scope Conditions, Sources, and Coding Choices</a>.”</span> <em>Humanities and Social Sciences Communications</em> 10: 74.
 </div>
@@ -412,13 +509,14 @@ Raleigh, Clionadh, Roudabeh Kishi, and Andrew Linke. 2023. <span>“<a href="htt
       e.clearSelection();
     }
     const getTextToCopy = function(trigger) {
-        const codeEl = trigger.previousElementSibling.cloneNode(true);
-        for (const childEl of codeEl.children) {
-          if (isCodeAnnotation(childEl)) {
-            childEl.remove();
-          }
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
         }
-        return codeEl.innerText;
+      }
+      return codeEl.innerText;
     }
     const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
       text: getTextToCopy

@@ -67,6 +67,7 @@
 
 
 \usepackage{longtable,booktabs,array}
+\newcounter{none} % for unnumbered tables
 \usepackage{calc} % for calculating minipage widths
 % Correct order of tables after \paragraph or \subparagraph
 \usepackage{etoolbox}
@@ -184,6 +185,10 @@
 \usepackage{bookmark}
 \IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
 \urlstyle{same}
+% fallback for those not using the hyperref driver hyperxmp:
+\makeatletter
+\@ifundefined{xmpquote}{\newcommand{\xmpquote}[1]{#1}}{}
+\makeatother
 \hypersetup{
   pdftitle={Improving Efficiency at ACLED with a Reformed Data Pipeline},
   colorlinks=true,
@@ -480,23 +485,41 @@ absolute error and root mean squared error were used. Both of these
 metrics obviously gave us the difference between predicted and actual
 values, but RMSE gave bigger penalties to larger errors.
 
-It was interesting because our first poisson regression model performed
+\begin{longtable}[]{@{}ccc@{}}
+\caption{Forecasting Results}\label{tbl-forecast-results}\tabularnewline
+\toprule\noalign{}
+Forecasting Model & MAE & RMSE \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+Forecasting Model & MAE & RMSE \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Previous-month baseline & 64.19 & 181.86 \\
+Standard Poisson regression & 168.44 & 772.17 \\
+Log-transformed Poisson regression & 61.54 & 175.30 \\
+Spatial Poisson regression & 61.56 & 175.41 \\
+\end{longtable}
+
+It was interesting because our first Poisson regression model performed
 worse than the previous month baseline. But after using a log
 transformation on the historical count features there was a large
 improvement in performance compared to the first model. The log
 transformed model also did better than the baseline which reduced MAE by
-approx. 4.1\%. Including event counts from nearby regions did not make
-much of a difference in the results. The models were also compared using
-a validation period in the training data and found that the
-long-transformed poisson had the lowest MAE. We decided to use this
-model for the final forecast based on the comparison. Next we retrained
-our selected model using all the available complete months with enough
-lag history and made forecasts for September 2025. The final results
-included predicted event counts by both event type and region, total
-predicted events in each region and the predicted proportion on each
-event type. Results were saved as a parquet file so they could be used
-in the interactive dashboard. While the approach was successful, our
-forecasting method does have a few limitations. For example, the
+approximately 4.1\%. Including event counts from nearby regions (spatial
+model) did not make much of a difference in the results. The models were
+also compared using a validation period in the training data and found
+that the log-transformed Poisson had the lowest MAE. We decided to use
+this model for the final forecast based on the comparison. Next we
+retrained our selected model using all the available complete months
+with enough lag history and made forecasts for September 2025. The final
+results included predicted event counts by both event type and region,
+total predicted events in each region and the predicted proportion on
+each event type. Results were saved as a parquet file so they could be
+used in the interactive dashboard. While the approach was successful,
+our forecasting method does have a few limitations. For example, the
 improvement was quite small for the selected model performing better
 than the baseline of a few metrics. Our model might have some difficulty
 predicting sudden changes in conflict because it relies on historical
@@ -506,12 +529,212 @@ validation analysis. In the future we could see whether including more
 variables or using different types of forecasting methods could make the
 performance better.
 
-\subsection{Dashboard Product}\label{sec-4}
+\subsection{Geospatial Analysis}\label{sec-4}
+
+The final thing we wanted to look into was the geographic spread of
+events. As shown in the time-series exploratory analysis, the number of
+events ACLED records per year is increasing as they expand their scope
+and the regions they cover. Thus we wanted to capture this as hotspots
+in a map for the dashboard.
+
+\begin{figure}[H]
+
+{\centering \pandocbounded{\includegraphics[keepaspectratio]{img/events_by_region.png}}
+
+}
+
+\caption{Source: ACLED (Armed Conflict Location \& Event Data),
+acleddata.com.}
+
+\end{figure}%
+
+The geographic hotspots pipeline was created using Spark. This job used
+4 t3.large worker nodes with 30GB of disk space through AWS EC2, and
+utilized h3spark, a third party Spark library (Chotard 2026). H3 is a
+spatial indexing system that covers the globe in hexagons, and h3spark
+is the Spark version. Because a few parts of the pipeline needed the
+Python H3 UDFs, we had to create dedicated virtual environments on each
+worker with h3spark and h3, in order for the workers to do the work, not
+the master.
+
+For the pipeline, it loads the data from parquet in S3 and then cleans
+it, dropping rows with missing location coordinates or dates. It uses
+the event's geo-precision value to weight by, 1.0 for an exact location,
+0.5 for in the vicinity, and 0.1 for a provincial centroid. Thus less
+precisely located events count for less in our hotspot calculations,
+both as events and as fatalities. Then the events are assigned to h3
+cells at resolution 6, resulting in hexagons of roughly 36 km\^{}2. Then
+the events and fatalities are aggregated daily by cell, and we calculate
+rolling 30-day sums. Then we use the H3 index to find the cell's 6
+neighbors and join them. Per day, the pipeline computes the mean and
+standard deviation of the rolling sum across all cells, in order to
+calculate a Getis-Ord Gi* score (Esri, n.d.). This is a z-score the
+tells us how far away from ``normal'' that cell and its neighbors are.
+For the default, a score of 1.96 or higher is flagged as a hotspot, with
+95\% confidence. The results are output to S3 as parquet partitioned by
+year and region.
+
+\subsection{Dashboard}\label{sec-5}
+
+Finally, we combine the results from event type prediction, forecasting,
+and the geographic hotspots into an interactive dashboard. It is built
+mainly with Streamlit, DuckDB, and PyDeck. Streamlit allows us to write
+the dashboard as a plain Python script, with widgets like the region
+dropdown filter and z-score slider single function calls. This makes the
+editing and deployment of the dashboard fast and simple because it is
+all in one file. In order to pull the data into the dashboard, we use
+DuckDB as the query engine. It runs SQL directly on parquet files, both
+from the local disk or S3. This allows each filter selection on the
+dashboard to be a query that only reads a small slice of the parquet,
+not the whole dataset, so it can handle data larger than memory. With
+Streamlit caching on top, this means that repeated selections will load
+even quicker. For the hotspot map, we use PyDeck, a wrapper for the
+deck.gl mapping library. It has a built in H3 layer functionality, so
+the map can be drawn straight from the H3 index strings in the parquet
+file. We built environment functionality into the dashboard so that
+depending on your settings the dashboard can either pull from local data
+stored on disk, or from an S3 bucket. Local mode allows easy changes to
+the dashboard during development and demo, without needing to log in to
+AWS and update credentials. That being said, the pipeline we developed
+could be easily transformed into scheduled jobs that add chunked
+parquet, and the S3 mode would allow the updated data to be read into
+the dashboard.
+
+\begin{figure}[H]
+
+{\centering \pandocbounded{\includegraphics[keepaspectratio]{img/dashboard_main.png}}
+
+}
+
+\caption{Dashboard: Main View}
+
+\end{figure}%
+
+The dashboard sidebar lets the user filter the map by region or country,
+year, and end date of the 30-day window. A minimum Gi* z-score slider,
+defaulting to the 95\% significance threshold of 1.96, controls which
+hexagons are shown. If you lower the threshold, more hotspots will
+appear, but they are less statistically significant. Summary metrics at
+the top report the number of active hotspot hexagons and the
+precision-weighted event and fatality totals for the selected window. In
+this view (all regions, window ending 26 September 2025), 8 hexagons
+exceed the threshold, with 791.8 weighted events and 1,547.3 weighted
+fatalities in the 30 days. If the filters applied do not result in any
+hotspots, then the map will disappear and be replaced with a banner
+saying ``No hexagons exceed the selected Z-score threshold for this
+date.''
+
+\begin{figure}[H]
+
+{\centering \pandocbounded{\includegraphics[keepaspectratio]{img/dashboard_middle_east.png}}
+
+}
+
+\caption{Dashboard: Zoomed Map}
+
+\end{figure}%
+
+The above photo shows a more specific view of what the hotspots appear
+as. Each hexagon is an H3 cell, and its color runs from yellow to orange
+to red based on the Gi* z-score. 3D column height shows the 30-day
+precision-weighted event count, which can be toggled on and off using
+the sidebar, since it might take longer to load. In this image,
+significant hotspots are tightly concentrated along the Gaza Strip, with
+the tallest columns on the northern side. Because Gi* includes
+neighboring cells, the contiguous cluster of tall red hexagons reflects
+a regional concentration and not a single outlier cell.
+
+\begin{figure}[H]
+
+{\centering \pandocbounded{\includegraphics[keepaspectratio]{img/dashboard_forecasting.png}}
+
+}
+
+\caption{Dashboard: Forecasting}
+
+\end{figure}%
+
+The bottom part of the dashboard includes the regional event forecasting
+results. The line chart plots monthly actual event counts by event type
+from 2023 to August 2025, with the NLP-classified counts as optional
+dotted lines using the checkbox. Dots at the right edge show the
+one-month-ahead forecast for September 2025. As shown, the NLP counts
+track the actual counts closely. The bar chart breaks down the forecast
+total of 5,835 events by type, led by Protests (about 2,300), followed
+by Explosions/Remote violence (about 1,200). This section is also
+affected by the sidebar region filter, so it defaults to all regions but
+can be drilled-down for specific regions.
+
+\subsection{Conclusion}\label{sec-6}
+
+In this project, we asked whether we could expedite data classification,
+anticipate how many events will occur next, and determine where events
+concentrate for an organization like ACLED. Our pipeline addressed each
+part of that question. A TF-IDF logistic regression classifier labeled
+events from their summaries with a macro-F1 of 0.907, a log-transformed
+Poisson regression forecasted next-month event counts by region and
+event type with about 4.1\% lower MAE than a previous-month baseline,
+and a Getis-Ord Gi* analysis on H3 hexagons identified geographic
+hotspots. The dashboard brings these results together so that staff can
+explore forecasts and hotspots in one place.
+
+One of the main strengths of this design is that it can grow with
+ACLED's data. The expensive work, which is training the classifier and
+calculating hotspot statistics across millions of events, is done in
+Spark, so a larger data set can be handled by adding worker nodes. We
+processed 2,781,033 events with only three to four small workers, and
+the dashboard is kept separate from that heavy processing. Because the
+results are stored as Parquet partitioned by year and region, and DuckDB
+only reads the slice a given filter needs, the dashboard should stay
+responsive as the history gets longer. This matters because ACLED's
+event counts have grown every year as their coverage expands. The same
+structure also supports updates over time. As described earlier, the
+pipeline could be edited to run as scheduled jobs that classify new
+events and add new Parquet partitions to S3, which the dashboard would
+read in the S3 mode. Since each hotspot score only depends on the
+previous 30 days, an update would only need to recompute recent windows
+and not the full history.
+
+There are also several ways this work could be extended. For
+forecasting, our improvement over the baseline was small and our model
+comparisons were exploratory, so future work could use a separate
+validation period with rolling-origin evaluation, add outside variables,
+try other model types, and report prediction intervals and longer
+horizons. The forecasts are currently regional while the hotspots are at
+the hexagon level, so forecasting at a finer spatial scale would connect
+the two parts of the dashboard more directly. The hotspot method could
+also be refined. At the moment the Gi* statistics are calculated across
+the cells that had events on a given day and relative to all regions
+worldwide, so including inactive cells as zeros and computing scores
+within each region would make the comparison more precise. On the text
+side, the classifier could be adapted to predict event type from news
+articles directly or compared against stronger language models. Finally,
+the dashboard could add forecast-versus-actual tracking as new months
+arrive, alerts when new hotspots emerge, and a deployed,
+access-controlled version. Testing it with ACLED staff would also let us
+measure how much time it actually saves, which we have not yet been able
+to evaluate.
+
+Overall, this project shows how a single pipeline can move from raw
+event summaries to forecasts and hotspot maps. It could scale into a
+regularly updated tool to help ACLED decide where to concentrate its
+resources, and the concepts employed are applicable to any organization
+working with text classification, and spatiotemporal event analysis.
 
 \subsection{References}\label{references}
 
-\phantomsection\label{refs}
+\protect\phantomsection\label{refs}
 \begin{CSLReferences}{1}{0}
+\bibitem[\citeproctext]{ref-Chotard2026h3spark}
+Chotard, Joseph. 2026. {``{h3spark}: {H3} for {PySpark}.''}
+\url{https://pypi.org/project/h3spark/}.
+
+\bibitem[\citeproctext]{ref-EsriHotSpotAnalysis}
+Esri. n.d.
+{``\href{https://doc.esri.com/en/arcgis-pro/latest/tool-reference/spatial-statistics/h-how-hot-spot-analysis-getis-ord-gi-spatial-stati.html}{How
+Hot Spot Analysis ({Getis-Ord Gi*}) Works}.''} ArcGIS Pro Tool
+Reference.
+
 \bibitem[\citeproctext]{ref-raleigh2023political}
 Raleigh, Clionadh, Roudabeh Kishi, and Andrew Linke. 2023.
 {``\href{https://doi.org/10.1057/s41599-023-01559-4}{Political
